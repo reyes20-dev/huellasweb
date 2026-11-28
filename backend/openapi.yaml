@@ -1,0 +1,225 @@
+openapi: 3.0.3
+info:
+  title: HuellasWeb API
+  version: 1.0.0
+  description: |
+    API REST del Centro Veterinario Huellas del Llano (caso académico).
+    Para probar los endpoints protegidos: ejecute **POST /api/auth/login** con
+    `admin@huellas.co` / `Huellas2026*`, copie el token y péguelo en **Authorize**.
+servers:
+  - url: http://localhost:3000
+    description: Desarrollo local
+tags:
+  - name: Autenticación
+  - name: Propietarios
+  - name: Pacientes
+  - name: Citas
+  - name: Inventario
+  - name: Tablero
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        mensaje: { type: string }
+        errores: { type: array, items: { type: string } }
+    Login:
+      type: object
+      required: [correo, clave]
+      properties:
+        correo: { type: string, example: admin@huellas.co }
+        clave: { type: string, example: Huellas2026* }
+    Propietario:
+      type: object
+      properties:
+        id: { type: integer, readOnly: true }
+        documento: { type: string, example: "1123456789" }
+        nombre: { type: string, example: Carlos Andrés Mora }
+        telefono: { type: string, example: "3115550000" }
+        correo: { type: string, example: camora@correo.com }
+        autoriza_datos: { type: boolean, example: true }
+    Paciente:
+      type: object
+      properties:
+        id: { type: integer, readOnly: true }
+        nombre: { type: string, example: Max }
+        especie: { type: string, enum: [Canino, Felino, Ave, Roedor, Reptil, Otro] }
+        raza: { type: string, example: Beagle }
+        fecha_nacimiento: { type: string, format: date }
+        peso: { type: number, example: 10.2 }
+        propietario_id: { type: integer, example: 1 }
+    Cita:
+      type: object
+      properties:
+        id: { type: integer, readOnly: true }
+        paciente_id: { type: integer, example: 1 }
+        servicio: { type: string, example: Consulta general }
+        profesional: { type: string, example: Dra. Camila Rojas }
+        fecha: { type: string, format: date, example: "2026-12-01" }
+        hora: { type: string, example: "11:30" }
+        estado: { type: string, enum: [PROGRAMADA, CONFIRMADA, ATENDIDA, CANCELADA], readOnly: true }
+        notas: { type: string }
+    Producto:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string }
+        tipo: { type: string, enum: [MEDICAMENTO, VACUNA, ALIMENTO, INSUMO] }
+        lote: { type: string }
+        fecha_vencimiento: { type: string, format: date }
+        existencia: { type: integer }
+        existencia_minima: { type: integer }
+        alertas: { type: array, items: { type: string, enum: [EXISTENCIA_BAJA, PROXIMO_A_VENCER] } }
+security:
+  - bearerAuth: []
+paths:
+  /api/auth/login:
+    post:
+      tags: [Autenticación]
+      summary: Inicia sesión y devuelve un token JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Login' }
+      responses:
+        '200': { description: Token y datos del usuario }
+        '401': { description: Credenciales inválidas, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/auth/perfil:
+    get:
+      tags: [Autenticación]
+      summary: Datos del usuario autenticado
+      responses:
+        '200': { description: Perfil }
+        '401': { description: Sin token }
+  /api/propietarios:
+    get:
+      tags: [Propietarios]
+      summary: Lista propietarios con filtro opcional por nombre o documento
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+      responses:
+        '200':
+          description: Lista de propietarios
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Propietario' } } } }
+    post:
+      tags: [Propietarios]
+      summary: Registra un propietario (exige autorización de datos)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Propietario' } } }
+      responses:
+        '201': { description: Creado }
+        '400': { description: Datos inválidos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: Documento duplicado }
+  /api/propietarios/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      tags: [Propietarios]
+      summary: Detalle del propietario con sus pacientes
+      responses:
+        '200': { description: Propietario }
+        '404': { description: No encontrado }
+    delete:
+      tags: [Propietarios]
+      summary: Elimina un propietario (solo ADMIN)
+      responses:
+        '204': { description: Eliminado }
+        '403': { description: Rol sin permiso }
+        '404': { description: No encontrado }
+  /api/pacientes:
+    get:
+      tags: [Pacientes]
+      summary: Lista los pacientes con el nombre de su propietario
+      responses:
+        '200': { description: Lista de pacientes }
+    post:
+      tags: [Pacientes]
+      summary: Registra un paciente
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Paciente' } } }
+      responses:
+        '201': { description: Creado }
+        '400': { description: Datos inválidos }
+  /api/citas:
+    get:
+      tags: [Citas]
+      summary: Lista citas, opcionalmente de una fecha
+      parameters:
+        - { in: query, name: fecha, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Lista de citas }
+    post:
+      tags: [Citas]
+      summary: Agenda una cita evitando cruces de horario del profesional
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/Cita' } } }
+      responses:
+        '201': { description: Cita creada }
+        '400': { description: Datos inválidos }
+        '409': { description: El profesional ya tiene una cita en ese horario }
+  /api/citas/{id}/estado:
+    patch:
+      tags: [Citas]
+      summary: Cambia el estado de una cita (PROGRAMADA → CONFIRMADA → ATENDIDA, o CANCELADA)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                estado: { type: string, enum: [CONFIRMADA, ATENDIDA, CANCELADA] }
+      responses:
+        '200': { description: Cita actualizada }
+        '422': { description: Transición no permitida }
+  /api/productos:
+    get:
+      tags: [Inventario]
+      summary: Lista productos con alertas de existencia y vencimiento
+      parameters:
+        - { in: query, name: soloAlertas, schema: { type: boolean } }
+      responses:
+        '200':
+          description: Productos
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Producto' } } } }
+  /api/productos/{id}/movimiento:
+    patch:
+      tags: [Inventario]
+      summary: Registra una entrada (positiva) o salida (negativa) de inventario
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cantidad: { type: integer, example: -1 }
+      responses:
+        '200': { description: Producto actualizado }
+        '422': { description: Existencia insuficiente }
+  /api/resumen:
+    get:
+      tags: [Tablero]
+      summary: Indicadores del día
+      responses:
+        '200': { description: Resumen }
+  /api/catalogos:
+    get:
+      tags: [Tablero]
+      summary: Servicios, especies y profesionales para los formularios
+      responses:
+        '200': { description: Catálogos }
